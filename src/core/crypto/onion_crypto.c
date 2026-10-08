@@ -339,14 +339,6 @@ negotiate_v3_ntor_server_circ_params(const uint8_t *param_request_msg,
     goto err;
   }
 
-  /* Build the response. */
-  ret = congestion_control_build_ext_response(our_ns_params, params_out,
-                                              resp_msg_out, resp_msg_len_out);
-  if (ret < 0) {
-    goto err;
-  }
-  params_out->sendme_inc_cells = our_ns_params->sendme_inc_cells;
-
   if (params_out->cell_fmt != RELAY_CELL_FORMAT_V0 &&
       !params_out->cc_enabled) {
     // The V1 cell format is incompatible with pre-CC circuits,
@@ -354,6 +346,14 @@ negotiate_v3_ntor_server_circ_params(const uint8_t *param_request_msg,
     ret = -1;
     goto err;
   }
+
+  /* Build the response. */
+  ret = congestion_control_build_ext_response(our_ns_params, params_out,
+                                              resp_msg_out, resp_msg_len_out);
+  if (ret < 0) {
+    goto err;
+  }
+  params_out->sendme_inc_cells = our_ns_params->sendme_inc_cells;
 
   /* Success. */
   ret = 0;
@@ -470,6 +470,7 @@ onion_skin_server_handshake(int type,
                                              &reply_msg_len) < 0) {
       ntor3_server_handshake_state_free(state);
       tor_free(client_msg);
+      tor_free(reply_msg); /* defensive, just in case it got alloc'ed */
       return -1;
     }
     tor_free(client_msg);
