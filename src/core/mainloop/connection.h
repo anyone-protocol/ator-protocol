@@ -359,6 +359,8 @@ MOCK_DECL(void, clock_skew_warning,
 int connection_is_moribund(struct connection_t *conn);
 void connection_check_oos(int n_socks, int failed);
 
+void connection_consensus_has_changed(const struct networkstatus_t *ns);
+
 /** Execute the statement <b>stmt</b>, which may log events concerning the
  * connection <b>conn</b>.  To prevent infinite loops, disable log messages
  * being sent to controllers if <b>conn</b> is a control connection.

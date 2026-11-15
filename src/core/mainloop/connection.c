@@ -101,6 +101,7 @@
 #include "feature/hs/hs_ident.h"
 #include "feature/hs/hs_metrics.h"
 #include "feature/metrics/metrics.h"
+#include "feature/nodelist/networkstatus.h"
 #include "feature/nodelist/nodelist.h"
 #include "feature/nodelist/routerlist.h"
 #include "feature/relay/dns.h"
@@ -1939,14 +1940,53 @@ check_sockaddr_family_match(sa_family_t got, connection_t *listener)
   return 0;
 }
 
-/** The listener connection <b>conn</b> told poll() it wanted to read.
- * Call accept() on conn-\>s, and add the new connection if necessary.
- */
-static int
-connection_handle_listener_read(connection_t *conn, int new_type)
+/** Result outcome of a single accept attempt on a listener. This is returned
+ * by connection_handle_listener_accept(). */
+typedef enum listener_accept_result_t {
+  /** We accepted a connection and kept it.
+   *
+   * The caller CAN accept more. */
+  LISTENER_ACCEPT_OK,
+  /** We took a connection off the accept queue but refused it because of who
+   * the peer is:
+   *    - Address was unusable.
+   *    - Policy refusal
+   *    - DoS subsystem refused.
+   *
+   * The caller CAN accept more. */
+  LISTENER_ACCEPT_REJECTED,
+  /** We took a connection off the accept queue but a transient error on our
+   * side made us close it:
+   *    - Socket setup failed.
+   *    - Initializing the new connection failed.
+   *
+   * The caller SHOULD stop for this round. Chances are that we can't recover
+   * without exiting the accept() loop first. */
+  LISTENER_ACCEPT_SETUP_FAILED,
+  /** Nothing is waiting to be accepted.
+   *
+   * The caller SHOULD stop for this round. */
+  LISTENER_ACCEPT_QUEUE_EMPTY,
+  /** We are out of sockets or have no room for another connection.
+   *
+   * The caller SHOULD stop for this round. */
+  LISTENER_ACCEPT_NO_RESOURCES,
+  /** The listener hit a fatal error and has been marked for close.
+   *
+   * The caller MUST not retry this listener. */
+  LISTENER_ACCEPT_LISTENER_CLOSED,
+} listener_accept_result_t;
+
+/** Try to accept a single connection on the listener <b>conn</b>, creating a
+ * new connection of type <b>new_type</b> for it.
+ *
+ * Return a listener_accept_result_t describing what happened and whether
+ * the caller can keep accepting. */
+static listener_accept_result_t
+connection_handle_listener_accept(connection_t *conn, int new_type)
 {
   tor_socket_t news; /* the new socket */
-  connection_t *newconn = 0;
+  connection_t *newconn = NULL;
   /* information about the remote peer when connecting to other routers */
   struct sockaddr_storage addrbuf;
   struct sockaddr *remote = (struct sockaddr*)&addrbuf;
@@ -1962,17 +2002,18 @@ connection_handle_listener_read(connection_t *conn, int new_type)
     int e = tor_socket_errno(conn->s);
     if (ERRNO_IS_ACCEPT_EAGAIN(e)) {
       /*
-       * they hung up before we could accept(). that's fine.
+       * they hung up before we could accept(), or the accept queue is now
+       * empty. that's fine; stop accepting for now.
        *
        * give the OOS handler a chance to run though
        */
       connection_check_oos(get_n_open_sockets(), 0);
-      return 0;
+      return LISTENER_ACCEPT_QUEUE_EMPTY;
     } else if (ERRNO_IS_RESOURCE_LIMIT(e)) {
       socket_failed_from_fd_exhaustion();
-      /* Exhaustion; tell the OOS handler */
+      /* Exhaustion; tell the OOS handler and stop accepting. */
       connection_check_oos(get_n_open_sockets(), 1);
-      return 0;
+      return LISTENER_ACCEPT_NO_RESOURCES;
     }
     /* else there was a real error. */
     log_warn(LD_NET,"accept() failed: %s. Closing listener.",
@@ -1980,7 +2021,7 @@ connection_handle_listener_read(connection_t *conn, int new_type)
     connection_mark_for_close(conn);
     /* Tell the OOS handler about this too */
     connection_check_oos(get_n_open_sockets(), 0);
-    return -1;
+    return LISTENER_ACCEPT_LISTENER_CLOSED;
   }
   log_debug(LD_NET,
             "Connection accepted on socket %d (child of fd %d).",
@@ -1999,15 +2040,16 @@ connection_handle_listener_read(connection_t *conn, int new_type)
                tor_socket_strerror(errno));
     }
     tor_close_socket(news);
-    return 0;
+    return LISTENER_ACCEPT_SETUP_FAILED;
   }
 
-  if (options->ConstrainedSockets)
+  if (options->ConstrainedSockets) {
     set_constrained_socket_buffers(news, (int)options->ConstrainedSockSize);
+  }
 
   if (check_sockaddr_family_match(remote->sa_family, conn) < 0) {
     tor_close_socket(news);
-    return 0;
+    return LISTENER_ACCEPT_REJECTED;
   }
 
   if (conn->socket_family == AF_INET || conn->socket_family == AF_INET6 ||
@@ -2018,7 +2060,7 @@ connection_handle_listener_read(connection_t *conn, int new_type)
       log_info(LD_NET,
                "accept() returned a strange address; closing connection.");
       tor_close_socket(news);
-      return 0;
+      return LISTENER_ACCEPT_REJECTED;
     }
 
     tor_addr_from_sockaddr(&addr, remote, &port);
@@ -2032,7 +2074,7 @@ connection_handle_listener_read(connection_t *conn, int new_type)
                    fmt_and_decorate_addr(&addr));
         rep_hist_note_conn_rejected(new_type, conn->socket_family);
         tor_close_socket(news);
-        return 0;
+        return LISTENER_ACCEPT_REJECTED;
       }
     }
     if (new_type == CONN_TYPE_DIR) {
@@ -2042,7 +2084,7 @@ connection_handle_listener_read(connection_t *conn, int new_type)
                    fmt_and_decorate_addr(&addr));
         rep_hist_note_conn_rejected(new_type, conn->socket_family);
         tor_close_socket(news);
-        return 0;
+        return LISTENER_ACCEPT_REJECTED;
       }
     }
     if (new_type == CONN_TYPE_OR) {
@@ -2051,7 +2093,7 @@ connection_handle_listener_read(connection_t *conn, int new_type)
       if (dos_conn_addr_get_defense_type(&addr) == DOS_CONN_DEFENSE_CLOSE) {
         rep_hist_note_conn_rejected(new_type, conn->socket_family);
         tor_close_socket(news);
-        return 0;
+        return LISTENER_ACCEPT_REJECTED;
       }
     }
 
@@ -2105,17 +2147,102 @@ connection_handle_listener_read(connection_t *conn, int new_type)
 
   if (connection_add(newconn) < 0) { /* no space, forget it */
     connection_free(newconn);
-    return 0; /* no need to tear down the parent */
+    /* No room for more connections: stop accepting. There is no need to
+     * tear down the parent. */
+    return LISTENER_ACCEPT_NO_RESOURCES;
   }
 
   if (connection_init_accepted_conn(newconn, TO_LISTENER_CONN(conn)) < 0) {
-    if (! newconn->marked_for_close)
+    if (! newconn->marked_for_close) {
       connection_mark_for_close(newconn);
-    return 0;
+    }
+    return LISTENER_ACCEPT_SETUP_FAILED;
   }
 
   note_connection(true /* inbound */, newconn);
 
+  return LISTENER_ACCEPT_OK;
+}
+
+/** Default maximum number of connections to accept from a single listener in
+ * one invocation of connection_handle_listener_read(). This is to avoid
+ * monopolizing the mainloop too much on system with large accept queue limits:
+ * (Linux: net.core.somaxconn).
+ *
+ * Accepting is cheap: the TLS/OR handshake is not done here but later, on the
+ * new connection's own read/write events, so pulling a connection off the
+ * kernel accept queue costs little more than a malloc and an epoll
+ * registration.  We therefore drain the backlog in a batch rather than one
+ * connection per libevent activation. This matters under heavy load: when the
+ * main loop is busy, the listener is serviced only occasionally, and accepting
+ * a single connection at a time lets the kernel accept queue overflow --
+ * silently dropping completed inbound connections, including the directory
+ * authorities' reachability probes whose loss can cost the relay its place in
+ * the consensus. */
+#define MAX_ACCEPTS_PER_LISTENER_EVENT_DEFAULT 1024
+/** Minimum value of max accept per listener. */
+#define MAX_ACCEPTS_PER_LISTENER_EVENT_MIN 1
+/** Maximum value of max accept per listener. */
+#define MAX_ACCEPTS_PER_LISTENER_EVENT_MAX INT32_MAX
+
+/** Maximum number of connections to accept from a single listener in one
+ * invocation of connection_handle_listener_read(). Set from the
+ * "mainloop_max_accepts" consensus parameter. */
+static int max_accepts_per_listener_event =
+  MAX_ACCEPTS_PER_LISTENER_EVENT_DEFAULT;
+
+/** Called when the consensus has changed. Set the connection related
+ * parameters from the given consensus <b>ns</b>. */
+void
+connection_consensus_has_changed(const networkstatus_t *ns)
+{
+  if (BUG(!ns)) {
+    return;
+  }
+  max_accepts_per_listener_event =
+    networkstatus_get_param(ns, "mainloop_max_accepts",
+                            MAX_ACCEPTS_PER_LISTENER_EVENT_DEFAULT,
+                            MAX_ACCEPTS_PER_LISTENER_EVENT_MIN,
+                            MAX_ACCEPTS_PER_LISTENER_EVENT_MAX);
+}
+
+/** The listener connection <b>conn</b> told the event loop it wanted to read.
+ * Accept as many waiting connections as we can, up to
+ * max_accepts_per_listener_event.
+ *
+ * Return -1 if the listener hit a fatal error and was closed, 0 otherwise. */
+static int
+connection_handle_listener_read(connection_t *conn, int new_type)
+{
+  int n = 0;
+
+  while (n < max_accepts_per_listener_event) {
+    switch (connection_handle_listener_accept(conn, new_type)) {
+      case LISTENER_ACCEPT_OK:
+      case LISTENER_ACCEPT_REJECTED:
+        /* The accept() was successful. Go for another one. */
+        n++;
+        continue;
+      case LISTENER_ACCEPT_SETUP_FAILED:
+        /* We failed to initialize the connection. The reason for this varies
+         * but chances are that we won't be able to init the next one without
+         * running the OOM or some cleanup elsewhere in the mainloop. */
+      case LISTENER_ACCEPT_QUEUE_EMPTY:
+        /* Nothing more to accept, exit the loop. */
+      case LISTENER_ACCEPT_NO_RESOURCES:
+        /* We are out of ressource, exit the loop to recover. */
+        goto done;
+      case LISTENER_ACCEPT_LISTENER_CLOSED:
+        /* Fatal error. The listener has been closed. */
+        return -1;
+    }
+  }
+
+ done:
+  /* Useful helper when debugging. */
+  if (n > 0) {
+    log_debug(LD_NET, "Listener accepted %d new connections", n);
+  }
   return 0;
 }
 
