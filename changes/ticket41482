@@ -1,0 +1,9 @@
+  o Major bugfixes (security):
+    - Require autoconf 2.70 or later to avoid an issue with
+      detecting compiler hardening options.
+      Previously, if the autoconf script was built with an earlier version of
+      autoconf, the script would sometimes misinterpret deprecated-syntax
+      warnings as meaning that compiler options were not supported,
+      and would therefore not use hardening options like `-fPIE`.
+      Fixes bug 41482; bugfix on 0.2.3.17-beta.
+      Tracked as TROVE-2026-076.
