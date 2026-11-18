@@ -493,6 +493,17 @@ dnl compilers if you want C99 support. Starting with 2.70, it is obsolete and
 dnl forbidden.
 m4_version_prereq([2.70], [:], [AC_PROG_CC_C99])
 
+# Check whether our TOR_COMPILE_WITH_CFLAGS test actually works.
+# Do this by trying it with no flags at all.
+#
+# If it doesn't, then there is a compatibility error, likely causing
+# a return of #41482.
+AC_MSG_CHECKING([whether our cflag compatibility tester works])
+TOR_TRY_COMPILE_WITH_CFLAGS([], [], [AC_MSG_RESULT(yes)],
+      [AC_MSG_RESULT(no)
+      tor_incr_n_warnings
+      AC_MSG_WARN(We cannot test for C flag compatibility: This will prevent us from enabling important options, including hardening.)])
+
 AC_CACHE_CHECK([for Python 3], [tor_cv_PYTHON],
    [AC_PATH_PROGS_FEATURE_CHECK([PYTHON], [ \
 	python3 \
