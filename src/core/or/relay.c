@@ -3031,6 +3031,11 @@ cell_queues_reclaim_memory(void)
    * the main loop unless we have verified that it is satisfied. */
   mainloop_must_free_memory = false;
   cell_queues_check_reclaim_impl(true);
+  /* The circuits that were just killed are only marked for close: their
+   * memory is still allocated and still accounted for. Free them now so that
+   * the check below, and the next ones, see what was really recovered
+   * instead of requesting another round of cleanup. */
+  circuit_close_all_marked();
   if (get_total_allocation() < get_options()->MaxMemInQueues) {
     mainloop_must_free_memory = false;
   }
