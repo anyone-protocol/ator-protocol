@@ -1038,6 +1038,8 @@ static void
 init_circuit_base(circuit_t *circ)
 {
   tor_gettimeofday(&circ->timestamp_created);
+  /* Start with the creation time without data. */
+  circ->last_data_timestamp = monotime_coarse_get_stamp();
 
   // Gets reset when we send CREATE_FAST.
   // circuit_expire_building() expects these to be equal
