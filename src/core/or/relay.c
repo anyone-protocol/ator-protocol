@@ -2912,6 +2912,14 @@ get_total_allocation(void)
   alloc += geoip_client_cache_total_allocation();
   alloc += dns_cache_total_allocation();
   alloc += conflux_get_total_bytes_allocation();
+
+  /* The OR circuits total is an overestimate that can reach SIZE_MAX and so
+   * make sure we don't overflow again here. */
+  const size_t circ_alloc = or_circuit_get_total_allocation();
+  if (alloc > SIZE_MAX - circ_alloc) {
+    return SIZE_MAX;
+  }
+  alloc += circ_alloc;
   return alloc;
 }
 

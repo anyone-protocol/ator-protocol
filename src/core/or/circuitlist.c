@@ -2651,12 +2651,23 @@ circuit_max_queued_data_age(const circuit_t *c, uint32_t now)
 
 /** Return the age of the oldest cell or stream buffer chunk on the circuit
  * <b>c</b>, where age is taken in timestamp units before the timestamp
- * <b>now</b> */
+ * <b>now</b>.
+ *
+ * If nothing is queued on an or_circuit_t, return how long ago it last had
+ * data or how long ago it was created if it never had any. */
 STATIC uint32_t
 circuit_max_queued_item_age(const circuit_t *c, uint32_t now)
 {
   uint32_t cell_age = circuit_max_queued_cell_age(c, now);
   uint32_t data_age = circuit_max_queued_data_age(c, now);
+
+  /* For an OR circuit, if no cell in queue, return when was the last time data
+   * was seen on the circuit. */
+  if (cell_age == 0 && data_age == 0 && CIRCUIT_IS_ORCIRC(c) &&
+      n_cells_in_circ_queues(c) == 0) {
+    return now - c->last_data_timestamp;
+  }
+
   if (cell_age > data_age)
     return cell_age;
   else
@@ -2725,7 +2736,8 @@ circuits_handle_oom(size_t current_allocation)
              " tor compress total alloc: %" TOR_PRIuSZ
              " (zlib: %" TOR_PRIuSZ ", zstd: %" TOR_PRIuSZ ","
              " lzma: %" TOR_PRIuSZ "),"
-             " rendezvous cache total alloc: %" TOR_PRIuSZ "). Killing"
+             " rendezvous cache total alloc: %" TOR_PRIuSZ ","
+             " relay circuits total alloc: %" TOR_PRIuSZ "). Killing"
              " circuits withover-long queues. (This behavior is controlled by"
              " MaxMemInQueues.)",
              cell_queues_get_total_allocation(),
@@ -2734,7 +2746,8 @@ circuits_handle_oom(size_t current_allocation)
              tor_zlib_get_total_allocation(),
              tor_zstd_get_total_allocation(),
              tor_lzma_get_total_allocation(),
-             hs_cache_get_total_allocation());
+             hs_cache_get_total_allocation(),
+             or_circuit_get_total_allocation());
   {
     size_t mem_target = (size_t)(get_options()->MaxMemInQueues *
                                  FRACTION_OF_DATA_TO_RETAIN_ON_OOM);
@@ -2812,7 +2825,12 @@ circuits_handle_oom(size_t current_allocation)
     /* Now, kill the circuit. */
     n = n_cells_in_circ_queues(circ);
     const size_t half_stream_alloc = circuit_alloc_in_half_streams(circ);
+    size_t circ_alloc = 0;
     if (! circ->marked_for_close) {
+      /* Only account if an OR circuit and not marked for close. */
+      if (CIRCUIT_IS_ORCIRC(circ)) {
+        circ_alloc = OR_CIRC_RESERVE_SIZE;
+      }
       circuit_mark_for_close(circ, END_CIRC_REASON_RESOURCELIMIT);
     }
     marked_circuit_free_cells(circ);
@@ -2824,6 +2842,7 @@ circuits_handle_oom(size_t current_allocation)
     mem_recovered += half_stream_alloc;
     mem_recovered += freed;
     mem_recovered += conflux_get_circ_bytes_allocation(circ);
+    mem_recovered += circ_alloc;
 
     if (mem_recovered >= mem_to_recover)
       goto done_recovering_mem;
