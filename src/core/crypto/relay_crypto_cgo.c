@@ -32,6 +32,30 @@
 
 #include <string.h>
 
+/** Static overestimate of what the crypto backend allocates for one AES
+ * context (aes_raw_t and aes_cnt_cipher_t). These are opaque.
+ *
+ * On 64-bit, on Nov 19th 2026, one context is measured with the use of
+ * mallinfo2() with before and after allocation which includes allocator
+ * overhead:
+ *
+ *    * OpenSSL 3.0: 656 bytes
+ *    * OpenSSL 3.5: 672 bytes
+ *    * OpenSSL 4.1: 656 bytes
+ *    * NSS    3.98: 7584 bytes
+ *    * NSS   3.120: 7696 bytes
+ *
+ * We round this up for unknown overhead and extra safety. */
+#ifdef ENABLE_NSS
+#define CGO_AES_CTX_RESERVE 8192
+#else
+#define CGO_AES_CTX_RESERVE 768
+#endif
+
+/* We have two AES context, tweakable block cipher and the PRF. */
+const size_t cgo_crypt_reserve_size =
+  sizeof(cgo_crypt_t) + (2 * CGO_AES_CTX_RESERVE);
+
 static int
 cgo_et_keylen(int aesbits)
 {

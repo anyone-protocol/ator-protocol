@@ -91,6 +91,7 @@
 #include "core/crypto/onion_fast.h"
 #include "core/or/policies.h"
 #include "core/or/relay.h"
+#include "core/or/onion.h"
 #include "core/crypto/relay_crypto.h"
 #include "feature/rend/rendcommon.h"
 #include "feature/stats/predict_ports.h"
@@ -141,6 +142,10 @@ static smartlist_t *circuits_pending_other_guards = NULL;
 /** A list of all the circuits that have been marked with
  * circuit_mark_for_close and which are waiting for circuit_about_to_free. */
 static smartlist_t *circuits_pending_close = NULL;
+
+/** Number of or_circuit_t that are allocated. Each of them is accounted for
+ * OR_CIRC_RESERVE_SIZE bytes. */
+static size_t n_or_circuits_allocated = 0;
 
 static void circuit_about_to_free_atexit(circuit_t *circ);
 static void circuit_about_to_free(circuit_t *circ);
@@ -1139,6 +1144,7 @@ or_circuit_new(circid_t p_circ_id, channel_t *p_chan)
 
   circ = tor_malloc_zero(sizeof(or_circuit_t));
   circ->base_.magic = OR_CIRCUIT_MAGIC;
+  n_or_circuits_allocated++;
 
   if (p_chan)
     circuit_set_p_circid_chan(circ, p_circ_id, p_chan);
@@ -1247,6 +1253,11 @@ circuit_free_(circuit_t *circ)
     tor_assert(circ->magic == OR_CIRCUIT_MAGIC);
 
     should_free = (ocirc->workqueue_entry == NULL);
+
+    /* OR circuit is about to be freed. */
+    if (!BUG(n_or_circuits_allocated == 0)) {
+      n_or_circuits_allocated--;
+    }
 
     relay_crypto_clear(&ocirc->crypto);
 
@@ -2926,4 +2937,23 @@ circuit_is_queue_full(const circuit_t *circ, cell_direction_t direction)
    * upper limit. This is so we avoid too much memory pressure by queuing a
    * large amount of cells. */
   return queue_size >= cell_queue_highwatermark();
+}
+
+/** Return the number of bytes accounted for or_circuit_t.
+ *
+ * This is an overestimate by design which allows to avoid complexity of
+ * tracking alloc size at runtime.
+ *
+ * See OR_CIRC_RESERVE_SIZE for its estimation.
+ *
+ * As this is an overestimate, it can be larger than what a size_t holds
+ * while the real allocation still fits in memory. Clamp this to SIZE_MAX so it
+ * never overflows. */
+size_t
+or_circuit_get_total_allocation(void)
+{
+  if (n_or_circuits_allocated > SIZE_MAX / OR_CIRC_RESERVE_SIZE) {
+    return SIZE_MAX;
+  }
+  return n_or_circuits_allocated * OR_CIRC_RESERVE_SIZE;
 }
