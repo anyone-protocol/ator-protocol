@@ -1,0 +1,6 @@
+  o Minor bugfixes (relay):
+    - Give bandwidth-blocked OR handshakes one early read attempt and one
+      early write attempt per bandwidth retry on public relays, to help
+      bandwidth-limited relays complete incoming handshakes under load.
+      Rotate each slot across inbound and outbound handshakes, with normal
+      bandwidth accounting.

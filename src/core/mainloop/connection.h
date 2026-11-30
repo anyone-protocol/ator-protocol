@@ -380,6 +380,9 @@ void connection_consensus_has_changed(const struct networkstatus_t *ns);
   STMT_END
 
 #ifdef CONNECTION_PRIVATE
+struct mainloop_event_t;
+STATIC void reenable_blocked_connections_cb(struct mainloop_event_t *ev,
+                                            void *arg);
 STATIC int connection_buf_read_from_socket(connection_t *conn,
                              ssize_t *max_to_read, int *socket_error);
 STATIC void connection_free_minimal(struct connection_t *conn);

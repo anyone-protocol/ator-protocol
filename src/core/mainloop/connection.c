@@ -123,6 +123,8 @@
 #include "lib/evloop/compat_libevent.h"
 #include "lib/compress/compress.h"
 
+#include <event2/event.h>
+
 #ifdef HAVE_PWD_H
 #include <pwd.h>
 #endif
@@ -4065,17 +4067,52 @@ static int reenable_blocked_connections_is_scheduled = 0;
 /** Delay after which to run reenable_blocked_connections_ev. */
 static struct timeval reenable_blocked_connections_delay;
 
+/** Whether a post-TLS OR handshake can use an early read attempt. */
+static bool
+connection_can_retry_handshake_read(const connection_t *conn)
+{
+  return conn->type == CONN_TYPE_OR && !conn->marked_for_close &&
+         conn->read_event &&
+         (conn->state == OR_CONN_STATE_SERVER_VERSIONS_WAIT ||
+          conn->state == OR_CONN_STATE_OR_HANDSHAKING_V3);
+}
+
+/** Whether a post-TLS OR handshake can use an early write attempt. */
+static bool
+connection_can_retry_handshake_write(connection_t *conn)
+{
+  return conn->type == CONN_TYPE_OR &&
+         conn->state == OR_CONN_STATE_OR_HANDSHAKING_V3 &&
+         !conn->marked_for_close && conn->write_event &&
+         connection_wants_to_flush(conn);
+}
+
 /**
  * Re-enable all connections that were previously blocked on read or write.
  * This event is scheduled after enough time has elapsed to be sure
  * that the buckets will refill when the connections have something to do.
  */
-static void
+STATIC void
 reenable_blocked_connections_cb(mainloop_event_t *ev, void *arg)
 {
   (void)ev;
   (void)arg;
-  SMARTLIST_FOREACH_BEGIN(get_connection_array(), connection_t *, conn) {
+  smartlist_t *connections = get_connection_array();
+  const bool prioritize_handshakes = public_server_mode(get_options());
+  static int next_handshake_read_index;
+  int handshake_read_index = -1;
+  connection_t *handshake_read = NULL;
+  static int next_handshake_index;
+  int handshake_index = -1;
+  connection_t *handshake = NULL;
+
+  if (next_handshake_index >= smartlist_len(connections))
+    next_handshake_index = 0;
+
+  if (next_handshake_read_index >= smartlist_len(connections))
+    next_handshake_read_index = 0;
+
+  SMARTLIST_FOREACH_BEGIN(connections, connection_t *, conn) {
     /* For conflux, we noticed logs of connection_start_reading() called
      * multiple times while we were blocked from a previous XOFF, and this
      * was log was correlated with stalls during ssh uploads. So we added
@@ -4085,13 +4122,46 @@ reenable_blocked_connections_cb(mainloop_event_t *ev, void *arg)
     if (conn->read_blocked_on_bw == 1 &&
         (!CONN_IS_EDGE(conn) || !TO_EDGE_CONN(conn)->xoff_received)) {
       connection_start_reading(conn);
+      if (prioritize_handshakes &&
+          (handshake_read_index < 0 ||
+           (handshake_read_index < next_handshake_read_index &&
+            conn_sl_idx >= next_handshake_read_index)) &&
+          connection_can_retry_handshake_read(conn)) {
+        handshake_read = conn;
+        handshake_read_index = conn_sl_idx;
+      }
     }
     conn->read_blocked_on_bw = 0;
     if (conn->write_blocked_on_bw == 1) {
       connection_start_writing(conn);
       conn->write_blocked_on_bw = 0;
+      if (prioritize_handshakes &&
+          (handshake_index < 0 ||
+           (handshake_index < next_handshake_index &&
+            conn_sl_idx >= next_handshake_index)) &&
+          connection_can_retry_handshake_write(conn)) {
+        handshake = conn;
+        handshake_index = conn_sl_idx;
+      }
     }
   } SMARTLIST_FOREACH_END(conn);
+
+  /* Give one link handshake a turn before polling the writers we just
+   * re-enabled. The write callback applies the bandwidth limits and handles
+   * a socket that is still blocked. Rotate across both handshake directions
+   * so a slow peer does not keep taking this turn. */
+  if (handshake && connection_can_retry_handshake_write(handshake)) {
+    event_active(handshake->write_event, EV_WRITE, 1);
+    next_handshake_index = handshake_index + 1;
+  }
+
+  /* Reads get their own turn. Queue the write first because a TLS read
+   * can also use write bandwidth. Both callbacks apply the usual limits. */
+  if (handshake_read &&
+      connection_can_retry_handshake_read(handshake_read)) {
+    event_active(handshake_read->read_event, EV_READ, 1);
+    next_handshake_read_index = handshake_read_index + 1;
+  }
 
   reenable_blocked_connections_is_scheduled = 0;
 }
