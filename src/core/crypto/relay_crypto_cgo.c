@@ -194,6 +194,10 @@ cgo_prf_xor_t0(cgo_prf_t *prf, const uint8_t *input,
   const int ns = 16 - (PRF_T0_DATA_LEN & 0xf);
   // We're not using the hash for anything, so it's okay to overwrite
   aes_crypt_inplace(prf->k, (char*)hash,  ns);
+
+  // pv holds a copy of the subkey B; don't leave it on the stack.
+  memwipe(&pv, 0, sizeof(pv));
+  memwipe(hash, 0, sizeof(hash));
 }
 /**
  * Generate 'n' bytes of the PRF's results on 'input', for position t=1,
@@ -224,6 +228,10 @@ cgo_prf_gen_t1(cgo_prf_t *prf, const uint8_t *input,
     // We're not using the hash for anything, so it's okay to overwrite
     aes_crypt_inplace(prf->k, (char*) hash, ns);
   }
+
+  // As above; here B may be the pre-ratchet subkey that UPDATE is retiring.
+  memwipe(&pv, 0, sizeof(pv));
+  memwipe(hash, 0, sizeof(hash));
 }
 /**
  * Release any storage held in 'prf'.
@@ -519,6 +527,10 @@ cgo_crypt_client_forward(cgo_crypt_t *cgo, cell_t *cell)
   };
   cgo_uiv_decrypt(&cgo->uiv, h, cell->payload);
   memcpy(cgo->tprime, tprime_new, SENDME_TAG_LEN_CGO);
+
+  // When called from cgo_crypt_client_originate() this held the nonce that
+  // is about to seed UPDATE; don't leave it behind.
+  memwipe(tprime_new, 0, sizeof(tprime_new));
 }
 
 /**

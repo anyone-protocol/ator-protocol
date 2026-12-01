@@ -207,6 +207,7 @@ onion_skin_create(int type,
     }
     IF_BUG_ONCE(onion_skin_len > onion_skin_out_maxlen) {
       tor_free(onion_skin);
+      ntor3_handshake_state_free(state_out->u.ntor3);
       return -1;
     }
     memcpy(onion_skin_out, onion_skin, onion_skin_len);
