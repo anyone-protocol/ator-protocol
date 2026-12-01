@@ -212,6 +212,18 @@ static tor_addr_t *last_interface_ipv6 = NULL;
  * Used to detect IP address changes. */
 static smartlist_t *outgoing_addrs = NULL;
 
+/** Maximum plaintext bytes the single early OR handshake write slot may
+ * borrow against the global write buckets when KIST or other writers have
+ * drained them. A v3+ VERSIONS + CERTS + AUTH_CHALLENGE + NETINFO response
+ * is ~2 KiB; 4 KiB covers it while keeping the deficit bounded and paid back
+ * by normal token-bucket accounting on subsequent refills. */
+#define OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX 4096
+
+/** One-shot OR connection granted a bounded early handshake write borrow by
+ * reenable_blocked_connections_cb(). Cleared on dispatch, next retry tick,
+ * or connection teardown. */
+static connection_t *early_handshake_write_conn = NULL;
+
 #define CASE_ANY_LISTENER_TYPE \
     case CONN_TYPE_OR_LISTENER: \
     case CONN_TYPE_EXT_OR_LISTENER: \
@@ -925,6 +937,8 @@ connection_free_minimal(connection_t *conn)
   }
 
   /* Probably already freed by connection_free. */
+  if (conn == early_handshake_write_conn)
+    early_handshake_write_conn = NULL;
   tor_event_free(conn->read_event);
   tor_event_free(conn->write_event);
   conn->read_event = conn->write_event = NULL;
@@ -3838,7 +3852,7 @@ record_num_bytes_transferred_impl(connection_t *conn,
 
 /** We just read <b>num_read</b> and wrote <b>num_written</b> bytes
  * onto <b>conn</b>. Decrement buckets appropriately. */
-static void
+STATIC void
 connection_buckets_decrement(connection_t *conn, time_t now,
                              size_t num_read, size_t num_written)
 {
@@ -4087,6 +4101,48 @@ connection_can_retry_handshake_write(connection_t *conn)
          connection_wants_to_flush(conn);
 }
 
+/** Consume the one-shot early handshake write grant for <b>conn</b> and, if
+ * <b>conn</b> is still an eligible post-TLS OR handshake, raise <b>limit</b>
+ * up to the remaining headroom above -OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX
+ * (capped at OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX and outbuf length). */
+STATIC ssize_t
+connection_early_handshake_write_limit(connection_t *conn, ssize_t limit,
+                                       time_t now)
+{
+  if (conn != early_handshake_write_conn)
+    return limit;
+
+  early_handshake_write_conn = NULL;
+
+  if (!connection_can_retry_handshake_write(conn))
+    return limit;
+
+  int64_t headroom = (int64_t)OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX +
+                     (int64_t)global_bucket.write_bucket.bucket;
+  if (connection_counts_as_relayed_traffic(conn, now)) {
+    const int64_t relayed_headroom =
+      (int64_t)OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX +
+      (int64_t)global_relayed_bucket.write_bucket.bucket;
+    headroom = MIN(headroom, relayed_headroom);
+  }
+  if (headroom <= 0)
+    return limit;
+
+  const size_t max_borrow =
+    MIN((size_t)headroom, (size_t)OR_HANDSHAKE_EARLY_WRITE_BORROW_MAX);
+  const size_t borrow = MIN(buf_datalen(conn->outbuf), max_borrow);
+  return MAX(limit, (ssize_t)borrow);
+}
+
+#ifdef TOR_UNIT_TESTS
+/** Return true iff an early OR handshake write grant is currently pending. */
+bool
+connection_has_early_handshake_write(void)
+{
+  return early_handshake_write_conn != NULL;
+}
+#endif /* defined(TOR_UNIT_TESTS) */
+
 /**
  * Re-enable all connections that were previously blocked on read or write.
  * This event is scheduled after enough time has elapsed to be sure
@@ -4105,6 +4161,8 @@ reenable_blocked_connections_cb(mainloop_event_t *ev, void *arg)
   static int next_handshake_index;
   int handshake_index = -1;
   connection_t *handshake = NULL;
+
+  early_handshake_write_conn = NULL;
 
   if (next_handshake_index >= smartlist_len(connections))
     next_handshake_index = 0;
@@ -4147,10 +4205,12 @@ reenable_blocked_connections_cb(mainloop_event_t *ev, void *arg)
   } SMARTLIST_FOREACH_END(conn);
 
   /* Give one link handshake a turn before polling the writers we just
-   * re-enabled. The write callback applies the bandwidth limits and handles
-   * a socket that is still blocked. Rotate across both handshake directions
-   * so a slow peer does not keep taking this turn. */
+   * re-enabled. Allow this single write to borrow a small bounded amount
+   * against the global write buckets so KIST cannot starve it to zero; normal
+   * bucket decrement pays the deficit back on subsequent refills. Rotate
+   * across both handshake directions so a slow peer does not monopolize it. */
   if (handshake && connection_can_retry_handshake_write(handshake)) {
+    early_handshake_write_conn = handshake;
     event_active(handshake->write_event, EV_WRITE, 1);
     next_handshake_index = handshake_index + 1;
   }
@@ -4648,8 +4708,11 @@ connection_handle_write_impl(connection_t *conn, int force)
 
   tor_assert(!connection_is_listener(conn));
 
-  if (conn->marked_for_close || !SOCKET_OK(conn->s))
+  if (conn->marked_for_close || !SOCKET_OK(conn->s)) {
+    if (conn == early_handshake_write_conn)
+      early_handshake_write_conn = NULL;
     return 0; /* do nothing */
+  }
 
   if (conn->in_flushed_some) {
     log_warn(LD_BUG, "called recursively from inside conn->in_flushed_some");
@@ -4703,8 +4766,15 @@ connection_handle_write_impl(connection_t *conn, int force)
       return -1;
   }
 
-  max_to_write = force ? (ssize_t)buf_datalen(conn->outbuf)
-    : connection_bucket_write_limit(conn, now);
+  if (force) {
+    if (conn == early_handshake_write_conn)
+      early_handshake_write_conn = NULL;
+    max_to_write = (ssize_t)buf_datalen(conn->outbuf);
+  } else {
+    max_to_write = connection_bucket_write_limit(conn, now);
+    max_to_write = connection_early_handshake_write_limit(conn, max_to_write,
+                                                          now);
+  }
 
   if (connection_speaks_cells(conn) &&
       conn->state > OR_CONN_STATE_PROXY_HANDSHAKING) {
