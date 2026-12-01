@@ -1,0 +1,4 @@
+  o Minor bugfixes (onion handshake, memory):
+    - Stop leaking a small amount of memory when the client side of an
+      ntor v3 handshake fails because the relay's onion key is
+      malformed. Fixes bug 41507; bugfix on 0.4.7.4-alpha.
