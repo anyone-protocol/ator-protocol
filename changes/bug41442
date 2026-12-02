@@ -1,0 +1,3 @@
+  o Major bugfixes (relays):
+    - Fix a memory leak on a cpuworker error path that could be triggered
+      by a client. Fixes bug 41442; bugfix on 0.4.9.9.

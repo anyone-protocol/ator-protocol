@@ -641,6 +641,23 @@ dirauth_set_routerstatus_from_routerinfo(routerstatus_t *rs,
   /* Override rs->is_bad_exit */
   rs->is_bad_exit = listbadexits && node->is_bad_exit;
 
+  /* Check address pins at vote time so policy and descriptor changes take
+   * effect without reloading approved-routers.
+   *
+   * Enforce that the relay is a DirCache else a service will upload a
+   * descriptor to it and the relay would refuse it. */
+  if (ri->supports_tunnelled_dir_requests &&
+      (node->pin_hsdir ||
+       authdir_policy_hsdir_address(&ri->ipv4_addr, ri->ipv4_orport))) {
+    rs->is_hs_dir = 1;
+  }
+
+  /*
+   * NOTE: From this point on we may strip flags that were set above. Any
+   * new code that sets a flag belongs above this note, so that the
+   * stripping below still wins.
+   */
+
   /* Override rs->is_middle_only and related flags. */
   rs->is_middle_only = listmiddleonly && node->is_middle_only;
   if (rs->is_middle_only) {
