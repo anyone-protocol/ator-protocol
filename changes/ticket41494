@@ -1,3 +1,0 @@
-  o Minor features (relay, OOM handler):
-    - Account for the memory used by relay circuits themselves in the
-      out-of-memory handler and not only the cell queue. Closes ticket 41494.

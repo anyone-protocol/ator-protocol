@@ -1,6 +1,0 @@
-  o Minor features (relay):
-    - Accept multiple inbound connections per listener read event instead of
-      one so that a busy relay drains the kernel accept queue in a batch rather
-      than letting it overflow and silently drop completed inbound connections.
-      The batch size is controlled by a new consensus parameter
-      "mainloop_max_accepts" that default to 1024. Closes ticket 41489.

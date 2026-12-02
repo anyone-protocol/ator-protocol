@@ -1,5 +1,0 @@
-  o Minor bugfixes (relay crypto, memory hygiene):
-    - Wipe the stack copies of the CGO PRF subkey and tweak hash after each
-      use, so that key material the UIV ratchet has retired does not linger
-      on the stack. Fixes bug 41508; bugfix on 0.4.9.3-alpha.
-

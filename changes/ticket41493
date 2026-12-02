@@ -1,6 +1,0 @@
-  o Minor features (directory authority):
-    - Add the AuthDirHSDir option, a list of address patterns for relays that
-      an authority always votes the HSDir flag for regardless of the usual
-      requirements for that flag, as long as they are directory caches.
-      The new "!pinhsdir" status in the approved-routers file does the same
-      for a relay identity. Closes ticket 41493.

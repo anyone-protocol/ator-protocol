@@ -1,6 +1,0 @@
-  o Minor bugfixes (onion service clients):
-    - Enforce that v3 onion addresses actually specify a version of 3.
-      Otherwise we open ourselves up to cross-application attacks where
-      somebody gives out dozens of variations on the same address, each
-      claiming a different version, and uses them to distinguish users
-      in the future. Fixes bug 41497; bugfix on 0.3.2.1-alpha.
