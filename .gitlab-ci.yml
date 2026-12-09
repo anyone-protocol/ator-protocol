@@ -21,10 +21,31 @@
 # Copyright 2020, The Tor Project, Inc.
 # See LICENSE for licence information.
 
+include:
+  - project: micah/ci-templates
+    file: llm-security-scan.yml
+
+# When a branch has an open merge request, run one MR pipeline rather than
+# creating both a push pipeline and an MR pipeline. Keep all other pipeline
+# types, including the scheduled deep scan.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - when: always
+
 # These variables are set everywhere, unconditionally.
 variables:
   TERM: "ansi"
   DEBUG_CI: "yes"
+
+stages:
+  - build
+  - test
+  - security_scan
+  - security_gate
+  - deploy
 
 # This template is for exporting ephemeral things from the scripts.  By
 # convention we expect our scripts to copy stuff into artifacts/, rather than
@@ -42,6 +63,13 @@ variables:
 .x86-64-template: &x86-64-template
   tags:
     - amd64
+
+# Normal Tor CI jobs must opt in to merge request pipelines. Without these
+# rules, GitLab excludes jobs that do not define rules from MR pipelines.
+.normal-ci-rules: &normal-ci-rules
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - when: on_success
 
 # This template should be usable on any system that's based on apt.
 .apt-template: &apt-template |
@@ -63,8 +91,7 @@ variables:
 
 # This template sets us up for Debian system in particular.
 .debian-template: &debian-template
-  <<: *artifacts-template
-  <<: *x86-64-template
+  <<: [*artifacts-template, *x86-64-template, *normal-ci-rules]
   variables:
     DEBIAN_FRONTEND: "noninteractive"
   # TODO: Using "cache" in this way speeds up our downloads.  It would be
@@ -131,6 +158,15 @@ debian-minimal:
   <<: *debian-template
   script:
     - ./scripts/ci/ci-driver.sh
+  artifacts:
+    name: "${CI_PROJECT_PATH}_${CI_JOB_STAGE}_${CI_COMMIT_REF_NAME}_${CI_COMMIT_SHA}"
+    expire_in: 1 week
+    when: always
+    paths:
+      - artifacts/
+      - build/warning_flags
+      - build/orconfig.h
+      - build/micro-revision.i
 
 # Minimal check on debian/i386: just make, make check.
 #
@@ -288,3 +324,38 @@ rust-latest:
     - cargo clippy --all-features --all-targets -- -D warnings
   after_script:
     - cargo clean
+# LLM security scans run only for protected merge requests, using the
+# protected LLM_SECURITY_API_KEY CI/CD variable.
+llm-security:
+  extends:
+    - .llm-security
+    - .llm-security-protected-merge-request-rules
+  stage: security_scan
+
+llm-security-gate:
+  extends:
+    - .llm-security-gate
+    - .llm-security-protected-merge-request-rules
+  stage: security_gate
+  needs:
+    - job: llm-security
+      artifacts: true
+
+# Opt in through a protected pipeline schedule with
+# LLM_SECURITY_SCHEDULED_DEEP_SCAN=true and define the two budgets there.
+llm-security-deep:
+  extends:
+    - .llm-security-deep
+    - .llm-security-scheduled-deep-rules
+  stage: security_scan
+
+llm-security-deep-gate:
+  extends:
+    - .llm-security-gate
+    - .llm-security-scheduled-deep-rules
+  stage: security_gate
+  variables:
+    LLM_SECURITY_ARTIFACT_DIR: llm-security-deep-artifacts
+  needs:
+    - job: llm-security-deep
+      artifacts: true
