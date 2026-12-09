@@ -1,0 +1,5 @@
+  o Documentation (relay):
+    - The relay notice that suggests moving to family keys, and the
+      man page entries for --keygen-family, FamilyId and the
+      .secret_family_key file, now link to the Anyone documentation
+      on configuring relay family IDs.
