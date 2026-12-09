@@ -109,6 +109,11 @@ remove_runit() {
 	sed -i -e "s/--with[[:space:]]*runit//" debian/rules
 }
 
+no_autoreconf() {
+	sed -i -e 's/--with[[:space:]]*autoreconf/--without autoreconf/' debian/rules
+	dch --append "Use the configure script from the release tarball; this release needs autoconf 2.70 or later."
+}
+
 old_dh_systemd() {
 	dch --append "Restore build-dependency on dh-systemd and lower debhelper version requirement to 9.20160114"
 	sed -i -e '/^Build-Depends/ s/debhelper [^,]*, */debhelper (>= 9.20160114), dh-systemd [linux-any], /' debian/control
@@ -153,6 +158,7 @@ backport_all() {
 	# bullseye
 	#################################################
 	bp1 $pkg $dir $sid_debian_version bullseye
+	(cd $dir; no_autoreconf)
 	bp2 $pkg $dir $origtar
 
 	# bookworm
@@ -186,17 +192,20 @@ backport_all() {
 	bp1 $pkg $dir $sid_debian_version xenial
 	(cd $dir; old_dh_systemd)
 	(cd $dir; remove_runit)
+	(cd $dir; no_autoreconf)
 	bp2 $pkg $dir $origtar
 
 	# bionic (EOL: Apr 2023, 2028-04)
 	#################################################
 	bp1 $pkg $dir $sid_debian_version bionic
 	(cd $dir; remove_runit)
+	(cd $dir; no_autoreconf)
 	bp2 $pkg $dir $origtar
 
 	# focal (EOL: 2025-04, 2030-04)
 	#################################################
 	bp1 $pkg $dir $sid_debian_version focal
+	(cd $dir; no_autoreconf)
 	bp2 $pkg $dir $origtar
 
 	# jammy (EOL: 2027-04-21, 2032-04)
@@ -239,6 +248,7 @@ backport_all() {
 		head debian/changelog
 		sed -i -e '1,3s/bookworm-backports/bullseye-backports-sloppy/' debian/changelog
 		sed -i -e '1s/bpo12/bpo11/' debian/changelog
+		no_autoreconf
 	)
 	bp2 $pkg $dir $origtar
 }
