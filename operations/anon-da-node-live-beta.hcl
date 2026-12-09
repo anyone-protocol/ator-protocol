@@ -7,7 +7,7 @@ variable "anyone_client_tag" {
 variable "anyone_client_next_tag" {
   type        = string
   description = "The anyone client beta image tag for the directory authorities in dir-auth-live-next-group"
-  default     = "6f09116900a8400708d1c13e27893aebfcca06df" // v0.4.11.0-beta.2
+  default     = "52841606c640cfaa86cd764d4f58103195b0ed21" // v0.4.11.0-beta.3
 }
 
 variable "curl_image_tag" {
