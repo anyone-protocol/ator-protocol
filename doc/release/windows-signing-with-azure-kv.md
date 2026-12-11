@@ -12,8 +12,8 @@ via `http://timestamp.digicert.com`.
 
 Two workflows invoke this action:
 
-- `.github/workflows/build-windows.yml` — standalone Windows build (uses `ANYONE_AZURE_*` secrets)
-- `.github/workflows/build-packages.yml` — full release pipeline (uses `ANYONE_AZURE_*` secrets)
+- `.github/workflows/build-windows.yml`: standalone Windows build (uses `ANYONE_AZURE_*` secrets)
+- `.github/workflows/build-packages.yml`: full release pipeline (uses `ANYONE_AZURE_*` secrets)
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ If the org still has access to the original Certificate Authority account:
 
 1. Log into the CA's certificate management portal
 2. Find the original code signing certificate order
-3. Choose **Reissue** or **Rekey** — this is typically free and generates a new key pair
+3. Choose **Reissue** or **Rekey**; this is typically free and generates a new key pair
 4. Download the reissued certificate as a `.pfx` (PKCS#12) bundle
 5. Proceed to Step 2
 
@@ -42,7 +42,7 @@ This approach keeps the private key in Key Vault (it never leaves):
 3. Certificate Name: e.g., `anon-code-signing`
 4. Subject: `CN=Your Org Name`
 5. Advanced Policy → Key type: RSA, Key size: 3072 or 4096
-6. Click **Create** — this creates a pending certificate
+6. Click **Create**; this creates a pending certificate
 7. Open the pending certificate → **Certificate Operation** → **Download CSR**
 8. Submit the CSR to your chosen CA during the purchase/reissue process
 9. Once the CA issues the signed certificate, return to the pending certificate →
@@ -55,10 +55,10 @@ If the original CA account is also lost, purchase a new OV code signing certific
 
 | CA | Approx. Price | Turnaround |
 |---|---|---|
-| DigiCert | ~$474/yr | 1–3 days |
-| Sectigo (via resellers) | ~$189/yr | 1–5 days |
-| GlobalSign | ~$249/yr | 1–3 days |
-| SSL.com (via resellers) | ~$70/yr | 1–3 days |
+| DigiCert | ~$474/yr | 1 to 3 days |
+| Sectigo (via resellers) | ~$189/yr | 1 to 5 days |
+| GlobalSign | ~$249/yr | 1 to 3 days |
+| SSL.com (via resellers) | ~$70/yr | 1 to 3 days |
 
 The CA will require organization validation documents (business registration,
 phone verification, etc.). Generate a CSR per Option B above, or generate
@@ -80,7 +80,7 @@ openssl pkcs12 -export -out codesign.pfx -inkey codesign.key -in cert.pem -certf
 
 ## Step 2: Import the Certificate into Azure Key Vault
 
-If you used Option B (CSR from Key Vault) in Step 1, skip this — the cert is
+If you used Option B (CSR from Key Vault) in Step 1, skip this; the cert is
 already in the vault.
 
 1. Azure Portal → Key Vault → **Certificates** → **Generate/Import**
@@ -88,7 +88,7 @@ already in the vault.
 3. Upload the `.pfx` file and enter its password
 4. Certificate Name: e.g., `anon-code-signing`
 
-> **Remember this name** — it becomes the `ANYONE_AZURE_CERT_NAME` secret value.
+> **Remember this name**: it becomes the `ANYONE_AZURE_CERT_NAME` secret value.
 
 ## Step 3: Create an Azure AD App Registration (Service Principal)
 
@@ -166,7 +166,7 @@ Create or update these 5 repository secrets:
 | `ANYONE_AZURE_CLIENT_SECRET` | Client secret Value (Step 3) |
 | `ANYONE_AZURE_CERT_NAME` | Certificate name in Key Vault (Step 2) |
 
-> **Do not delete** the old `AZURE_*` secrets — they remain for reference.
+> **Do not delete** the old `AZURE_*` secrets; they remain for reference.
 
 ## Step 7: Verify
 

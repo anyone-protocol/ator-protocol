@@ -9,7 +9,7 @@
  * When the client receives a fresh consensus, or on a periodic schedule,
  * this module selects a target from the configured AnyoneHostsURL list
  * (falling back to the DNS service addresses in DEFAULT_ANON_DNS_MAPPING)
- * and issues an anonymised HTTP GET for ANYONE_HOSTS_FETCH_PATH.  The
+ * and issues an anonymized HTTP GET for ANYONE_HOSTS_FETCH_PATH.  The
  * request is routed to the target by .anyone name, over a hidden-service
  * circuit, through the same rewrite path client SOCKS streams use.
  *
@@ -243,7 +243,7 @@ maybe_launch_fetch(time_t now)
   log_info(LD_DIR, "Launching anyone_hosts fetch from %s",
            safe_str(onion_addr));
 
-  /* Build and fire the directory request.  The connection is anonymised
+  /* Build and fire the directory request.  The connection is anonymized
    * (purpose_needs_anonymity returns 1 for DIR_PURPOSE_FETCH_ANYONE_HOSTS)
    * and routed by .anyone name over a hidden-service circuit; the DNS
    * service serves the file over HTTP on port 80 behind its onion
