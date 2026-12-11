@@ -163,7 +163,6 @@ jobs:
     container:
       image: debian:bookworm
     env:
-      OPENSSL_VERSION: 1.1.1w
       BUILD_ARCH: ${{ matrix.build.arch }}
       LIB_ARCH: ${{ matrix.build.arch == 'arm64' && 'aarch64' || 'x86_64' }}
     strategy:

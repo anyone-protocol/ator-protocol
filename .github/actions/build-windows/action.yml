@@ -5,9 +5,13 @@ inputs:
     description: The release phase (beta, live, stage, dev, or unstable-dev).
     required: true
   openssl-version:
-    description: The version of OpenSSL to build (default 1.1.1w)
+    description: The version of OpenSSL to build (default 3.5.10)
     required: false
-    default: 1.1.1w
+    default: 3.5.10
+  openssl-sha256:
+    description: SHA-256 of the OpenSSL source archive for openssl-version
+    required: false
+    default: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
   libevent-version:
     description: The version of libevent to build (default 2.1.12-stable)
     required: false
@@ -51,15 +55,16 @@ runs:
     - name: Build openssl
       shell: bash
       run: |
-        wget --quiet https://www.openssl.org/source/openssl-${{ inputs.openssl-version }}.tar.gz
+        wget --quiet https://github.com/openssl/openssl/releases/download/openssl-${{ inputs.openssl-version }}/openssl-${{ inputs.openssl-version }}.tar.gz
+        echo "${{ inputs.openssl-sha256 }}  openssl-${{ inputs.openssl-version }}.tar.gz" | sha256sum -c -
         tar zxf openssl-${{ inputs.openssl-version }}.tar.gz
         rm openssl-${{ inputs.openssl-version }}.tar.gz
         cd openssl-${{ inputs.openssl-version }}
-        ./Configure ${{ inputs.mingw }} shared \
+        ./Configure ${{ inputs.mingw }} no-shared no-tests \
           --cross-compile-prefix=${{ inputs.cross-host }}- \
           --prefix="/build/openssl-${{ inputs.build-type }}-prefix/"
-        make -j${{ steps.build-vars.outputs.CORE_COUNT }}
-        make install
+        make -j${{ steps.build-vars.outputs.CORE_COUNT }} build_sw
+        make install_sw
         cd ..
         rm -rf openssl-${{ inputs.openssl-version }}
     - name: Build libevent
@@ -107,6 +112,10 @@ runs:
           --prefix="/build/anon-prefix"
         make -j1
         make install
+    - name: Check the linked OpenSSL version
+      shell: bash
+      run: |
+        grep -a -o -m1 "OpenSSL ${{ inputs.openssl-version }} [0-9]* [A-Za-z]* [0-9]*" src/app/anon.exe
     - name: Copy executables to artifact directory
       shell: bash
       run: |
