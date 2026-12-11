@@ -92,6 +92,8 @@ The signed format is:
 The keywords "published", "valid-until", and "anyone-hosts-digest" are
 currently optional in this implementation.  "anyone-hosts-version" and
 "anyone-hosts-signature" are required for a document to verify as signed.
+The automatic updater additionally requires "published" and "valid-until"
+on fetched files, with valid-until later than published.
 
 
 5. Signed Format Grammar
@@ -141,6 +143,9 @@ Notes:
     tokenizer, then interpreted by the anyone_hosts lookup code.
   * A mapping line must still contain two whitespace-separated fields when the
     mapping table is actually used.
+  * A signed document may have at most 64 lines plus one line per 32 bytes of
+    its size; a document with more is a parse error.  Mapping lines are
+    longer than 64 bytes, so real documents stay well inside this limit.
 
 
 6. Encoding Requirements
@@ -302,7 +307,9 @@ continues using the mappings in the file.
 If the file is unsigned, the client logs that the legacy format is being used
 and continues using the mappings.
 
-This means that signature verification is currently advisory for local files.
+This means that signature verification is currently advisory for local files,
+so that users can supply their own mapping file.  Fetched files are different:
+the automatic updater installs a file only if it verifies.
 
 
 14. Mapping Lookup Rules
@@ -360,6 +367,7 @@ For maximal compatibility with this implementation, other runtimes should:
   * emit anyone-hosts-signature as the final keyword line,
   * use Ed25519 with the prefix "anyone-hosts-signature",
   * include the signer as a full ".anyone" address,
+  * emit "published" and "valid-until", which the updater requires,
   * compute the main signature over the signed region defined above,
   * and, if emitting anyone-hosts-digest, canonicalize mapping lines exactly as
     described in section 10.

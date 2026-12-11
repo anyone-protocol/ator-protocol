@@ -17,7 +17,8 @@
  *   - it is non-empty, within DNSMappingFileMaxSize, and carries a valid
  *     signature from a trusted DNS signer (there is deliberately no
  *     configuration to weaken the signature requirement),
- *   - its valid-until time, when present, has not passed, and
+ *   - it carries published and valid-until times, valid-until is later
+ *     than published and has not passed, and
  *   - it is not older (by published time) than the installed mapping.
  *
  * A fetch is only launched when AnyoneHostsUpdate is enabled, no fetch is
@@ -345,7 +346,13 @@ anyone_hosts_handle_fetch_response(const char *peer_desc, int status_code,
     goto done;
   }
 
-  if (valid_until && valid_until < now) {
+  if (!published || !valid_until || valid_until <= published) {
+    log_warn(LD_DIR, "anyone_hosts file from %s lacks a valid published / "
+             "valid-until range; discarding.", peer_desc);
+    goto done;
+  }
+
+  if (valid_until < now) {
     log_warn(LD_DIR, "anyone_hosts file from %s expired %ld seconds ago; "
              "discarding.", peer_desc, (long)(now - valid_until));
     goto done;
@@ -378,7 +385,7 @@ anyone_hosts_handle_fetch_response(const char *peer_desc, int status_code,
       (void) anyone_hosts_parse_and_verify_ex(cur, cur_len,
                                               &cur_published, NULL);
       tor_free(cur);
-      if (cur_published && published && published < cur_published) {
+      if (cur_published && published < cur_published) {
         log_warn(LD_DIR, "anyone_hosts file from %s is older than the "
                  "installed mapping (published %ld < %ld); discarding.",
                  peer_desc, (long)published, (long)cur_published);
