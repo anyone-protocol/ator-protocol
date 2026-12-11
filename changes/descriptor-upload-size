@@ -1,6 +1,0 @@
-  o Minor features (directory authority):
-    - Raise the largest relay descriptor a directory authority accepts
-      from 20,000 to 21,000 bytes.  Relays in large families keep
-      MyFamily while they add FamilyId, and the family-cert that each
-      FamilyId adds would otherwise push their descriptors over the
-      limit.

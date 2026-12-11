@@ -2,6 +2,66 @@ This document summarizes new features and bugfixes in each stable
 release of Tor. If you want to see more detailed descriptions of the
 changes in each development snapshot, see the ChangeLog file.
 
+Changes in version 0.4.11.0 - 2026-12-09
+  Anon 0.4.11.0 is the first Anon release built on tor 0.4.9; it is
+  based on tor 0.4.9.18. It brings relay family keys (FamilyId) and the
+  security and DDoS fixes from the tor 0.4.9.x entries below, along with
+  automatic updates of the anyone_hosts mapping file. Directory
+  authorities now accept relay descriptors of up to 21,000 bytes, so
+  that relays can add FamilyId while they keep MyFamily. Anon keeps its
+  own directory authorities and fallback directories, so the tor
+  directory authority changes listed below do not apply.
+
+  o Major features (anyone-hosts auto-update):
+    - The client now automatically fetches a fresh copy of the
+      anyone_hosts DNS mapping file from the .anyone DNS service nodes
+      when new directory information arrives and on a periodic schedule.
+      Fetches are routed by .anyone name over hidden-service circuits. A
+      fetched file is installed only if it carries a valid signature
+      from a trusted DNS signer, is unexpired, contains at least one
+      mapping, and is not older than the installed mapping. New
+      configuration options AnyoneHostsUpdate, AnyoneHostsUpdateInterval,
+      and AnyoneHostsURL control the behavior.
+
+  o Minor features (directory authority):
+    - Raise the largest relay descriptor a directory authority accepts
+      from 20,000 to 21,000 bytes. Relays in large families keep
+      MyFamily while they add FamilyId, and the family-cert that each
+      FamilyId adds would otherwise push their descriptors over
+      the limit.
+
+  o Minor features (documentation):
+    - Clarified that DNSMappingFileMaxSize only limits loading an
+      existing file; a missing file is always recreated with the
+      default mapping.
+    - DNSMappingFileMaxSize now documents bit-based units (KBits, MBits,
+      GBits, TBits) in the man page, consistent with other
+      MEMUNIT options.
+
+  o Minor bugfixes (anyone_hosts, security):
+    - A signed anyone_hosts file that repeats a header keyword, or has
+      keyword or mapping lines after its signature, is now rejected, and
+      mappings are read only up to the signature line. Lines added below
+      the signed region of an installed file are no longer used. A
+      mapping whose name begins with "anyone-hosts-signature" no longer
+      makes a correctly signed file fail verification.
+
+  o Minor bugfixes (client, DNS mapping):
+    - Setting DNSMappingFileMaxSize to 0, documented as disabling the
+      size limit, made every anyone_hosts read fail: the "unlimited"
+      sentinel (SIZE_T_CEILING) is rejected as invalid by
+      read_file_to_str_until_eof(), so all .anyone lookups reported "No
+      mapping found" despite a valid mapping file. Clamp the effective
+      read cap to SIZE_T_CEILING - 2 so 0 disables the limit
+      as documented.
+
+  o Documentation (relay):
+    - The relay notice that suggests moving to family keys, and the man
+      page entries for --keygen-family, FamilyId and the
+      .secret_family_key file, now link to the Anyone documentation on
+      configuring relay family IDs.
+
+
 Changes in version 0.4.9.18 - 2026-12-02
   This release once again includes several improvements to help withstand DDoS
   attacks. We've strengthened the OOM handler and improved TCP connection

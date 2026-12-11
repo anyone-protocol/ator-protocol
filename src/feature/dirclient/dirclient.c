@@ -1359,9 +1359,9 @@ directory_initiate_request,(directory_request_t *request))
 
   /* Make sure that the destination addr and port we picked is viable. */
   if (anon_onion_address) {
-    /* We're routing to an onion service by name through an anonymised
+    /* We're routing to an onion service by name through an anonymized
      * circuit; we don't have (or need) a numeric address, but we do need a
-     * port and an anonymised connection. */
+     * port and an anonymized connection. */
     tor_assert(anonymized_connection);
     if (!port) {
       log_warn(LD_DIR, "Cannot fetch from onion service %s without a port.",
