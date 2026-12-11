@@ -1,0 +1,5 @@
+  o Minor bugfixes (anyone_hosts, security):
+    - A signed anyone_hosts file with more than 64 lines plus one line
+      per 32 bytes is now rejected before it is tokenized. This bounds
+      the memory an update source can make the client allocate before
+      the signature is checked.

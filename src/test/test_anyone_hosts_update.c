@@ -452,15 +452,43 @@ test_anyone_hosts_update_response_validation(void *arg)
 
   /* Expired documents are rejected. */
   static const char expired_body[] =
-    "SIG=VALID VU=1400000000\nmap.anyone.anyone dddd.anyone\n";
+    "SIG=VALID PUB=1300000000 VU=1400000000\n"
+    "map.anyone.anyone dddd.anyone\n";
   tt_int_op(anyone_hosts_handle_fetch_response("peer", 200, "OK",
                                                expired_body,
                                                strlen(expired_body),
                                                BASE_TIME),
             OP_EQ, -1);
 
+  /* Validly signed documents without a published / valid-until range are
+   * rejected. */
+  static const char no_published[] =
+    "SIG=VALID VU=1600000000\nmap.anyone.anyone dddd.anyone\n";
+  static const char no_valid_until[] =
+    "SIG=VALID PUB=1500000000\nmap.anyone.anyone dddd.anyone\n";
+  static const char inverted_range[] =
+    "SIG=VALID PUB=1600000000 VU=1600000000\n"
+    "map.anyone.anyone dddd.anyone\n";
+  tt_int_op(anyone_hosts_handle_fetch_response("peer", 200, "OK",
+                                               no_published,
+                                               strlen(no_published),
+                                               BASE_TIME),
+            OP_EQ, -1);
+  tt_int_op(anyone_hosts_handle_fetch_response("peer", 200, "OK",
+                                               no_valid_until,
+                                               strlen(no_valid_until),
+                                               BASE_TIME),
+            OP_EQ, -1);
+  tt_int_op(anyone_hosts_handle_fetch_response("peer", 200, "OK",
+                                               inverted_range,
+                                               strlen(inverted_range),
+                                               BASE_TIME),
+            OP_EQ, -1);
+  tt_int_op(file_status(fname), OP_NE, FN_FILE);
+
   /* Valid documents with no mapping lines are rejected. */
-  static const char no_mappings[] = "SIG=VALID PUB=1500000000\n";
+  static const char no_mappings[] =
+    "SIG=VALID PUB=1500000000 VU=1600000000\n";
   tt_int_op(anyone_hosts_handle_fetch_response("peer", 200, "OK",
                                                no_mappings,
                                                strlen(no_mappings),

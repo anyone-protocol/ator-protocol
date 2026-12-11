@@ -1245,8 +1245,11 @@ The following options are useful only for clients (that is, if
     the `anyone_hosts` DNS mapping file from the .anyone DNS service nodes
     when new directory information arrives and on a periodic schedule.
     Fetched files are installed only if they carry a valid signature from
-    a trusted DNS signer, have not expired, and are not older than the
-    currently installed mapping. (Default: 1)
+    a trusted DNS signer, carry published and valid-until times, have not
+    expired, and are not older than the currently installed mapping.
+    A fetched file replaces the installed one even if you wrote that file
+    yourself, so set this option to 0 to keep using your own `anyone_hosts`
+    file. (Default: 1)
 
 [[AnyoneHostsUpdateInterval]] **AnyoneHostsUpdateInterval** __N__ **seconds**|**minutes**|**hours**|**days**|**weeks**::
     How often to attempt fetching a fresh `anyone_hosts` file.  The actual

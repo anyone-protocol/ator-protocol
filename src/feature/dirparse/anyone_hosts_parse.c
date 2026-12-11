@@ -111,6 +111,34 @@ check_document_structure(const smartlist_t *tokens)
   return 0;
 }
 
+/** The tokenizer allocates for every line before the signature is checked,
+ * so a signed document may have at most this many lines plus one per
+ * ANYONE_HOSTS_MIN_BYTES_PER_LINE bytes.  A mapping line is over 64 bytes. */
+#define ANYONE_HOSTS_LINE_ALLOWANCE 64
+#define ANYONE_HOSTS_MIN_BYTES_PER_LINE 32
+
+/** Return the number of lines in <b>body</b>. */
+static size_t
+count_lines(const char *body, size_t body_len)
+{
+  size_t n = 1;
+  const char *p = body, *end = body + body_len;
+  while ((p = memchr(p, '\n', end - p))) {
+    ++n;
+    ++p;
+  }
+  return n;
+}
+
+/** Return the most lines a signed document of <b>body_len</b> bytes may
+ * have. */
+static size_t
+max_lines_for_size(size_t body_len)
+{
+  return ANYONE_HOSTS_LINE_ALLOWANCE +
+    body_len / ANYONE_HOSTS_MIN_BYTES_PER_LINE;
+}
+
 /** Parse and verify the signature on a signed anyone_hosts file.
  *
  * <b>body</b> is the full file content, <b>body_len</b> is its length.
@@ -150,6 +178,11 @@ anyone_hosts_parse_and_verify_ex,(const char *body, size_t body_len,
   if (body_len < strlen("anyone-hosts-version") ||
       strcmpstart(body, "anyone-hosts-version") != 0) {
     return ANYONE_HOSTS_SIG_UNSIGNED;
+  }
+
+  if (count_lines(body, body_len) > max_lines_for_size(body_len)) {
+    log_warn(LD_DIR, "anyone_hosts: too many lines for the file size.");
+    return ANYONE_HOSTS_SIG_PARSE_ERROR;
   }
 
   tokens = smartlist_new();
