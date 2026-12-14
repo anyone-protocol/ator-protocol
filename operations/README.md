@@ -82,7 +82,7 @@ Set the DA you're renewing, and use the same client image tag the live job runs
 ```sh
 umask 077   # key files readable by you only
 NODE_ID=<node-unique-id>
-IMAGE=ghcr.io/anyone-protocol/ator-protocol-amd64:4be828669dd2dacffdae8abe650f56ab0de85643  # v0.4.10.2
+IMAGE=ghcr.io/anyone-protocol/ator-protocol-amd64:ddd0d37e3ddd0cb57a88aa6065c6ee30933f1506  # v0.4.11.1
 mkdir -p renew/$NODE_ID/keys && cd renew/$NODE_ID
 ```
 
