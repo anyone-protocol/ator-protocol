@@ -1,3 +1,39 @@
+Changes in version 0.4.11.1 - 2026-12-14
+  Anon 0.4.11.1 makes the client treat .anyone names written with a
+  trailing dot as .anyone names, tightens the checks on fetched
+  anyone_hosts files, and moves the Windows release builds to OpenSSL
+  3.5. Like 0.4.11.0, it is based on tor 0.4.9.18.
+
+  o Minor features (build, Windows):
+    - Windows release builds now use OpenSSL 3.5.10, a long-term support
+      release, instead of OpenSSL 1.1.1w, which is no longer supported.
+      The build checks the source archive's checksum and that the built
+      anon.exe reports the expected OpenSSL version.
+
+  o Minor bugfixes (anyone_hosts, security):
+    - The anyone_hosts updater now refuses a fetched file that lacks a
+      published or valid-until time, or whose valid-until time is not
+      later than its published time, so the expiry and anti-rollback
+      checks always apply. Files supplied locally are not affected.
+    - A signed anyone_hosts file with more than 64 lines plus one line
+      per 32 bytes is now rejected before it is tokenized. This bounds
+      the memory an update source can make the client allocate before
+      the signature is checked.
+
+  o Minor bugfixes (client, security):
+    - A .anyone name written with a trailing root dot, such as
+      "name.anyone.", is now handled as a .anyone name. Before, it was
+      treated as an ordinary hostname and could be sent to an exit. A
+      trailing dot after ".exit" is handled the same way.
+
+  o Documentation (anyone_hosts):
+    - The man page entry for AnyoneHostsUpdate now says that a fetched
+      file replaces an anyone_hosts file you wrote yourself, so set
+      AnyoneHostsUpdate to 0 to keep your own. The anyone_hosts format
+      document now says that local files are soft-fail on purpose, so
+      that users can supply their own mappings.
+
+
 Changes in version 0.4.11.0 - 2026-12-09
   Anon 0.4.11.0 is the first Anon release built on tor 0.4.9; it is
   based on tor 0.4.9.18. It brings relay family keys (FamilyId) and the
