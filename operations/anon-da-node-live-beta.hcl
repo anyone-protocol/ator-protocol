@@ -93,7 +93,9 @@ job "anon-da-node-live" {
       }
 
       vault {
-        role = "any1-nomad-workloads-controller"
+        role         = "any1-nomad-workloads-controller"
+        env          = false
+        disable_file = true
       }
 
       consul {}
@@ -109,12 +111,6 @@ job "anon-da-node-live" {
            {{ key (env `node.unique.id` | printf `ator-network/live/dir-auth-%s/authority_certificate`) }}
         EOH
         destination = "secrets/anon/keys/authority_certificate"
-      }
-
-      template {
-        change_mode = "noop"
-        data = "{{ with secret (env `node.unique.id` | printf `kv/live-network/anon-da-node-live/dir-auth-%s`) }}{{ .Data.data.authority_identity_key}}{{end}}"
-        destination = "secrets/anon/keys/authority_identity_key"
       }
 
       template {
@@ -372,7 +368,9 @@ job "anon-da-node-live" {
       }
 
       vault {
-        role = "any1-nomad-workloads-controller"
+        role         = "any1-nomad-workloads-controller"
+        env          = false
+        disable_file = true
       }
 
       consul {}
@@ -388,12 +386,6 @@ job "anon-da-node-live" {
            {{ key (env `node.unique.id` | printf `ator-network/live/dir-auth-%s/authority_certificate`) }}
         EOH
         destination = "secrets/anon/keys/authority_certificate"
-      }
-
-      template {
-        change_mode = "noop"
-        data = "{{ with secret (env `node.unique.id` | printf `kv/live-network/anon-da-node-live/dir-auth-%s`) }}{{ .Data.data.authority_identity_key}}{{end}}"
-        destination = "secrets/anon/keys/authority_identity_key"
       }
 
       template {
