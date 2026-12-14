@@ -17,7 +17,7 @@ env:
 
   # tags (v*): live
   # tags (*beta*): beta
-  # main: stage
+  # main-0.4.11 (default branch): stage
   # development: dev
   # dev-* branches: use branch name as env
   # everything else (pull request, etc.): unstable-dev
@@ -26,7 +26,7 @@ env:
       github.ref_type == 'tag' && (
         contains(github.ref, 'beta') && 'beta' || 'live'
       )
-      || github.ref == 'refs/heads/main' && 'stage'
+      || github.ref == 'refs/heads/main-0.4.11' && 'stage'
       || github.ref == 'refs/heads/development' && 'dev'
       || startsWith(github.ref, 'refs/heads/dev-') && github.ref_name
       || 'unstable-dev'
