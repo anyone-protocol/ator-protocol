@@ -1,0 +1,5 @@
+  o Minor bugfixes (client, security):
+    - A .anyone name written with a trailing root dot, such as
+      "name.anyone.", is now handled as a .anyone name. Before, it was
+      treated as an ordinary hostname and could be sent to an exit. A
+      trailing dot after ".exit" is handled the same way.

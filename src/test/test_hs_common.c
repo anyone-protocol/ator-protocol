@@ -865,6 +865,40 @@ test_parse_extended_hostname(void *arg)
   tt_assert(!parse_extended_hostname(address12, &type));
   tt_int_op(type, OP_EQ, BAD_HOSTNAME);
 
+  /* A trailing root dot does not turn a special name into a normal one. */
+  char address14[HS_SERVICE_ADDR_LENGTH_WITH_SUFFIX_WITH_NULL_TERMINATOR] =
+    "anyone.anyone.";
+  tt_assert(parse_extended_hostname(address14, &type));
+  tt_int_op(type, OP_EQ, ONION_V3_HOSTNAME);
+  tt_str_op(address14, OP_EQ,
+            "25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenctcid");
+
+  char address15[] =
+    "www.25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenctcid.anyone.";
+  tt_assert(parse_extended_hostname(address15, &type));
+  tt_int_op(type, OP_EQ, ONION_V3_HOSTNAME);
+  tt_str_op(address15, OP_EQ,
+            "25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenctcid");
+
+  char address16[] = "fooaddress.anyone.";
+  tt_assert(!parse_extended_hostname(address16, &type));
+  tt_int_op(type, OP_EQ, BAD_HOSTNAME);
+
+  char address17[] = "fooaddress.exit.";
+  tt_assert(parse_extended_hostname(address17, &type));
+  tt_int_op(type, OP_EQ, EXIT_HOSTNAME);
+  tt_str_op(address17, OP_EQ, "fooaddress");
+
+  char address18[] = "www.torproject.org.";
+  tt_assert(parse_extended_hostname(address18, &type));
+  tt_int_op(type, OP_EQ, NORMAL_HOSTNAME);
+  tt_str_op(address18, OP_EQ, "www.torproject.org.");
+
+  char address19[] = "anyone.";
+  tt_assert(parse_extended_hostname(address19, &type));
+  tt_int_op(type, OP_EQ, NORMAL_HOSTNAME);
+  tt_str_op(address19, OP_EQ, "anyone.");
+
   /* A mapped value of the right length but without the suffix is refused. */
   char dotless[HS_SERVICE_ADDR_LENGTH_WITH_SUFFIX + 1];
   memset(dotless, 'a', HS_SERVICE_ADDR_LENGTH_WITH_SUFFIX);
@@ -2255,6 +2289,55 @@ test_anyone_hosts_structure(void *arg)
   tor_free(path);
 }
 
+/** A signed document with many short lines is refused before tokenizing,
+ * while one of the same line count made of real mapping lines parses. */
+static void
+test_anyone_hosts_line_budget(void *arg)
+{
+  (void) arg;
+  smartlist_t *parts = smartlist_new();
+  char *doc = NULL;
+  time_t published = 0;
+  const char *trailer =
+    "anyone-hosts-signature untrusted.anyone\n"
+    "-----BEGIN SIGNATURE-----\n"
+    "AAAA\n"
+    "-----END SIGNATURE-----\n";
+
+  smartlist_add_strdup(parts, "anyone-hosts-version 1\n"
+                       "published 2026-01-01 00:00:00\n");
+  for (int i = 0; i < 20000; ++i)
+    smartlist_add_strdup(parts, "x\n");
+  smartlist_add_strdup(parts, trailer);
+  doc = smartlist_join_strings(parts, "", 0, NULL);
+  tt_int_op(anyone_hosts_parse_and_verify_ex(doc, strlen(doc),
+                                             &published, NULL),
+            OP_EQ, ANYONE_HOSTS_SIG_PARSE_ERROR);
+  tt_int_op(published, OP_EQ, 0);
+
+  SMARTLIST_FOREACH(parts, char *, s, tor_free(s));
+  smartlist_clear(parts);
+  tor_free(doc);
+
+  smartlist_add_strdup(parts, "anyone-hosts-version 1\n"
+                       "published 2026-01-01 00:00:00\n");
+  for (int i = 0; i < 20000; ++i) {
+    smartlist_add_asprintf(parts, "n%d.anyone "
+      "25njqamcweflpvkl73j4szahhihoc4xt3ktcgjnpaingr5yhkenctcid.anyone\n", i);
+  }
+  smartlist_add_strdup(parts, trailer);
+  doc = smartlist_join_strings(parts, "", 0, NULL);
+  tt_int_op(anyone_hosts_parse_and_verify_ex(doc, strlen(doc),
+                                             &published, NULL),
+            OP_EQ, ANYONE_HOSTS_SIG_BAD_SIGNER);
+  tt_int_op(published, OP_NE, 0);
+
+ done:
+  SMARTLIST_FOREACH(parts, char *, s, tor_free(s));
+  smartlist_free(parts);
+  tor_free(doc);
+}
+
 /** A file produced by the live anyone-dns signer verifies against the
  * built-in trust anchors. */
 static void
@@ -2340,6 +2423,8 @@ struct testcase_t hs_common_tests[] = {
   { "anyone_hosts_signed_lookup", test_anyone_hosts_signed_lookup,
     TT_FORK, NULL, NULL },
   { "anyone_hosts_structure", test_anyone_hosts_structure,
+    TT_FORK, NULL, NULL },
+  { "anyone_hosts_line_budget", test_anyone_hosts_line_budget,
     TT_FORK, NULL, NULL },
   { "anyone_hosts_live_signer", test_anyone_hosts_live_signer,
     TT_FORK, NULL, NULL },

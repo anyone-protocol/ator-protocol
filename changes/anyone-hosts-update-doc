@@ -1,0 +1,6 @@
+  o Documentation (anyone_hosts):
+    - The man page entry for AnyoneHostsUpdate now says that a fetched
+      file replaces an anyone_hosts file you wrote yourself, so set
+      AnyoneHostsUpdate to 0 to keep your own. The anyone_hosts format
+      document now says that local files are soft-fail on purpose, so
+      that users can supply their own mappings.

@@ -1,0 +1,5 @@
+  o Minor bugfixes (anyone_hosts, security):
+    - The anyone_hosts updater now refuses a fetched file that lacks a
+      published or valid-until time, or whose valid-until time is not
+      later than its published time, so the expiry and anti-rollback
+      checks always apply. Files supplied locally are not affected.

@@ -1718,6 +1718,9 @@ consider_plaintext_ports(entry_connection_t *conn, uint16_t port)
  * If address is of the form "y.exit":
  *     Put a NUL after y and return EXIT_HOSTNAME.
  *
+ * A single trailing dot after "anyone" or "exit" is removed first, so
+ * "y.anyone." is handled as "y.anyone".
+ *
  * Otherwise:
  *     Return NORMAL_HOSTNAME and change nothing.
  */
@@ -1727,6 +1730,14 @@ parse_extended_hostname(char *address, hostname_type_t *type_out)
   char *s;
   char *q;
   char query[HS_SERVICE_ADDR_LEN_BASE32+1];
+
+  size_t addr_len = strlen(address);
+  if (addr_len >= 2 && address[addr_len-1] == '.') {
+    address[addr_len-1] = '\0';
+    s = strrchr(address, '.');
+    if (!s || (strcmp(s+1, "anyone") && strcmp(s+1, "exit")))
+      address[addr_len-1] = '.';
+  }
 
   s = strrchr(address,'.');
   if (!s) {
