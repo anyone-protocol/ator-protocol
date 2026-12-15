@@ -43,13 +43,43 @@
 #define snprintf _snprintf
 #endif
 #else /* !defined(_WIN32) */
-#define raw_socketpair socketpair
+#define raw_socketpair socketpair_cloexec
 #define raw_closesocket close
 #endif /* defined(_WIN32) */
 
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
+
+#ifndef _WIN32
+#include <errno.h>
+#include <fcntl.h>
+
+/**
+ * Helper: like socketpair(), but both ends are close-on-exec, so that no
+ * process launched later inherits the owning controller connection.
+ */
+static int
+socketpair_cloexec(int family, int type, int protocol, tor_socket_t fds[2])
+{
+#ifdef SOCK_CLOEXEC
+  if (socketpair(family, type|SOCK_CLOEXEC, protocol, fds) == 0)
+    return 0;
+  /* EINVAL can mean we run on a kernel without SOCK_CLOEXEC. */
+  if (errno != EINVAL)
+    return -1;
+#endif /* defined(SOCK_CLOEXEC) */
+  if (socketpair(family, type, protocol, fds) < 0)
+    return -1;
+  if (fcntl(fds[0], F_SETFD, FD_CLOEXEC) < 0 ||
+      fcntl(fds[1], F_SETFD, FD_CLOEXEC) < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return -1;
+  }
+  return 0;
+}
+#endif /* !defined(_WIN32) */
 
 /**
  * Helper: Add a copy of <b>arg</b> to the owned arguments of <b>cfg</b>.

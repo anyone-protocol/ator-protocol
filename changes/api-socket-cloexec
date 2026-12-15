@@ -1,0 +1,5 @@
+  o Minor bugfixes (embedded API, security):
+    - On Unix, both ends of the owning controller socket that the
+      embedded API creates are now close-on-exec, so processes launched
+      later, such as managed pluggable transports, cannot inherit an
+      authenticated control connection.

@@ -1,0 +1,5 @@
+  o Minor bugfixes (controller, security):
+    - A control connection that sends more than 1 MiB without a newline
+      is now refused and closed, as a complete line of that length
+      already was. Before, its input kept growing in memory, even before
+      authentication.

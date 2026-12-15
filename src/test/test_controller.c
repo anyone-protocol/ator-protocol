@@ -1,6 +1,7 @@
 /* Copyright (c) 2015-2021, The Tor Project, Inc. */
 /* See LICENSE for licensing information */
 
+#define CONNECTION_PRIVATE
 #define CONTROL_CMD_PRIVATE
 #define CONTROL_GETINFO_PRIVATE
 #include "core/or/or.h"
@@ -24,6 +25,16 @@
 #include "lib/net/resolve.h"
 #include "lib/encoding/confline.h"
 #include "lib/encoding/kvline.h"
+#include "core/mainloop/connection.h"
+#include "core/mainloop/mainloop.h"
+#include "lib/buf/buffers.h"
+#include "feature/api/tor_api.h"
+#include "feature/api/tor_api_internal.h"
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "feature/control/control_connection_st.h"
 #include "feature/control/control_cmd_args_st.h"
@@ -2041,6 +2052,89 @@ test_stats(void *arg)
   return;
 }
 
+static void
+mock_conn_event_noop(connection_t *conn)
+{
+  (void)conn;
+}
+
+static void
+mock_conn_mark_for_close(connection_t *conn, int line, const char *file)
+{
+  (void)line;
+  (void)file;
+  conn->marked_for_close = 1;
+}
+
+/* A control connection may not buffer more than one command's worth of
+ * input while it waits for a newline. */
+static void
+test_control_line_limit_no_newline(void *arg)
+{
+  (void)arg;
+  control_connection_t *conn = NULL;
+  char *chunk = NULL;
+  char *reply = NULL;
+  size_t reply_len = 0;
+  const size_t chunk_len = 64*1024;
+
+  MOCK(connection_start_writing, mock_conn_event_noop);
+  MOCK(connection_stop_reading, mock_conn_event_noop);
+  MOCK(connection_mark_for_close_internal_, mock_conn_mark_for_close);
+
+  conn = control_connection_new(AF_INET);
+  TO_CONN(conn)->state = CONTROL_CONN_STATE_NEEDAUTH;
+  chunk = tor_malloc(chunk_len);
+  memset(chunk, 'A', chunk_len);
+
+  /* Exactly 1 MiB without a newline: keep waiting. */
+  for (int i = 0; i < 16; ++i)
+    buf_add(TO_CONN(conn)->inbuf, chunk, chunk_len);
+  tt_int_op(connection_control_process_inbuf(conn), OP_EQ, 0);
+  tt_assert(!TO_CONN(conn)->marked_for_close);
+  tt_int_op(buf_datalen(TO_CONN(conn)->outbuf), OP_EQ, 0);
+
+  /* One more byte: refuse and close. */
+  buf_add(TO_CONN(conn)->inbuf, "A", 1);
+  tt_int_op(connection_control_process_inbuf(conn), OP_EQ, 0);
+  tt_assert(TO_CONN(conn)->marked_for_close);
+  reply = buf_get_contents(TO_CONN(conn)->outbuf, &reply_len);
+  tt_str_op(reply, OP_EQ, "500 Line too long.\r\n");
+
+ done:
+  UNMOCK(connection_start_writing);
+  UNMOCK(connection_stop_reading);
+  UNMOCK(connection_mark_for_close_internal_);
+  tor_free(chunk);
+  tor_free(reply);
+  if (conn)
+    connection_free_minimal(TO_CONN(conn));
+}
+
+#ifndef _WIN32
+/* Both ends of the embedded API's owning controller socket are
+ * close-on-exec, so launched processes cannot inherit them. */
+static void
+test_control_api_socket_cloexec(void *arg)
+{
+  (void)arg;
+  tor_main_configuration_t *cfg = tor_main_configuration_new();
+  tor_control_socket_t fd = INVALID_TOR_CONTROL_SOCKET;
+
+  tt_assert(cfg);
+  fd = tor_main_configuration_setup_control_socket(cfg);
+  tt_int_op(fd, OP_NE, INVALID_TOR_CONTROL_SOCKET);
+  tt_int_op(fcntl(fd, F_GETFD) & FD_CLOEXEC, OP_EQ, FD_CLOEXEC);
+  tt_int_op(fcntl(cfg->owning_controller_socket, F_GETFD) & FD_CLOEXEC,
+            OP_EQ, FD_CLOEXEC);
+
+ done:
+  if (fd != INVALID_TOR_CONTROL_SOCKET)
+    close(fd);
+  tor_main_configuration_free(cfg);
+}
+#endif /* !defined(_WIN32) */
+
 #ifndef COCCI
 #define PARSER_TEST(type)                                             \
   { "parse/" #type, test_controller_parse_cmd, 0, &passthrough_setup, \
@@ -2072,5 +2166,11 @@ struct testcase_t controller_tests[] = {
   { "control_reply", test_control_reply, 0, NULL, NULL },
   { "control_getconf", test_control_getconf, 0, NULL, NULL },
   { "stats", test_stats, 0, NULL, NULL },
+  { "line_limit_no_newline", test_control_line_limit_no_newline, 0,
+    NULL, NULL },
+#ifndef _WIN32
+  { "api_socket_cloexec", test_control_api_socket_cloexec, 0,
+    NULL, NULL },
+#endif
   END_OF_TESTCASES
 };

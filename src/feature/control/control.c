@@ -444,10 +444,17 @@ connection_control_process_inbuf(control_connection_t *conn)
       r = connection_buf_get_line(TO_CONN(conn),
                               conn->incoming_cmd+conn->incoming_cmd_cur_len,
                               &data_len);
-      if (r == 0)
-        /* Line not all here yet. Wait. */
+      if (r == 0) {
+        /* Line not all here yet. Wait, unless it is already too long. */
+        if (!TO_CONN(conn)->marked_for_close &&
+            connection_get_inbuf_len(TO_CONN(conn)) +
+            conn->incoming_cmd_cur_len > MAX_COMMAND_LINE_LENGTH) {
+          control_write_endreply(conn, 500, "Line too long.");
+          connection_stop_reading(TO_CONN(conn));
+          connection_mark_and_flush(TO_CONN(conn));
+        }
         return 0;
-      else if (r == -1) {
+      } else if (r == -1) {
         if (data_len + conn->incoming_cmd_cur_len > MAX_COMMAND_LINE_LENGTH) {
           control_write_endreply(conn, 500, "Line too long.");
           connection_stop_reading(TO_CONN(conn));
