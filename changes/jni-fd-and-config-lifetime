@@ -1,0 +1,9 @@
+  o Minor bugfixes (JNI, Android):
+    - prepareFileDescriptor() no longer reads the socket path after
+      releasing it, closes the socket on every failure, and refuses a
+      path too long for a Unix socket instead of truncating it.
+    - mainConfigurationFree() clears the Java configuration field before
+      freeing it, so a second free, or a call made after it, finds no
+      configuration instead of freed memory. A configuration can still
+      be created again afterward. mainConfigurationSetCommandLine() now
+      returns false when there is no configuration.
