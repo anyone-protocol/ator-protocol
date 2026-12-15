@@ -35,6 +35,10 @@
 /* with JNI, unused parameters are inevitable, suppress the warnings */
 #define UNUSED(x) (void)(x)
 
+/* Value of the Java anonConfiguration field while no configuration exists.
+ * The Java class initializes the field to it. */
+#define NO_CONFIGURATION ((jlong) -1)
+
 static char **argv = NULL;
 static int argc = 0;
 
@@ -63,8 +67,7 @@ GetConfigurationObject(JNIEnv *env, jobject thisObj)
 }
 
 static bool
-SetConfiguration(JNIEnv *env, jobject thisObj,
-                 const tor_main_configuration_t* anonConfiguration)
+SetConfiguration(JNIEnv *env, jobject thisObj, jlong cfg)
 {
   jclass anonApiClass = (*env)->GetObjectClass(env, thisObj);
   if (anonApiClass == NULL) {
@@ -76,8 +79,6 @@ SetConfiguration(JNIEnv *env, jobject thisObj,
     return false;
   }
 
-  jlong cfg = (jlong) anonConfiguration;
-
   (*env)->SetLongField(env, thisObj, anonConfigurationField, cfg);
   return true;
 }
@@ -86,8 +87,8 @@ static tor_main_configuration_t*
 GetConfiguration(JNIEnv *env, jobject thisObj)
 {
   jlong anonConfiguration = GetConfigurationObject(env, thisObj);
-  if (anonConfiguration == 0) {
-    fprintf(stderr, "The long is 0\n");
+  if (anonConfiguration == 0 || anonConfiguration == NO_CONFIGURATION) {
+    fprintf(stderr, "No Anon configuration\n");
     return NULL;
   }
 
@@ -130,7 +131,7 @@ CreateAnonConfiguration(JNIEnv *env, jobject thisObj)
     return false;
   }
 
-  if (!SetConfiguration(env, thisObj, anon_config)) {
+  if (!SetConfiguration(env, thisObj, (jlong) anon_config)) {
     tor_main_configuration_free(anon_config);
     return false;
   }
@@ -144,7 +145,7 @@ SetCommandLine(JNIEnv *env, jobject thisObj, jobjectArray arrArgv)
   tor_main_configuration_t *cfg = GetConfiguration(env, thisObj);
   if (cfg == NULL) {
     fprintf(stderr, "SetCommandLine: The Anon configuration is NULL!\n");
-    return -1;
+    return false;
   }
 
   jsize arrArgvLen = (*env)->GetArrayLength(env, arrArgv);
@@ -242,6 +243,12 @@ Java_io_anyone_jni_AnonService_mainConfigurationFree
     fprintf(stderr, "ConfigurationFree: The Anon configuration is NULL!\n");
     return;
   }
+  /* Clear the field before freeing, so that a second free or a later call
+   * finds no configuration instead of freed memory. */
+  if (!SetConfiguration(env, thisObj, NO_CONFIGURATION)) {
+    fprintf(stderr, "ConfigurationFree: clearing the configuration failed\n");
+    return;
+  }
   unset_owning_controller_socket(cfg);
   tor_main_configuration_free(cfg);
 }
@@ -273,33 +280,55 @@ Java_io_anyone_jni_AnonService_prepareFileDescriptor
 (JNIEnv *env, jclass _ignore, jstring arg)
 {
   UNUSED(_ignore);
-  const char *filename = (*env)->GetStringUTFChars(env, arg, NULL);
-  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-  struct sockaddr_un addr;
-  memset(&addr, 0, sizeof(addr));
-  addr.sun_family = AF_UNIX;
-  strncpy(addr.sun_path, filename, sizeof(addr.sun_path) - 1);
-  (*env)->ReleaseStringUTFChars(env, arg, filename);
   jclass io_exception = (*env)->FindClass(env, "java/io/IOException");
   if (io_exception == NULL) {
     return NULL;
   }
+  const char *filename = (*env)->GetStringUTFChars(env, arg, NULL);
+  if (filename == NULL) {
+    return NULL;
+  }
+  struct sockaddr_un addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sun_family = AF_UNIX;
+  size_t filename_len = strlen(filename);
+  if (filename_len >= sizeof(addr.sun_path)) {
+    (*env)->ReleaseStringUTFChars(env, arg, filename);
+    (*env)->ThrowNew(env, io_exception, "control socket path is too long");
+    return NULL;
+  }
+  memcpy(addr.sun_path, filename, filename_len);
+  int fd = socket(AF_UNIX, SOCK_STREAM, 0);
   if (fd < 0 || connect(fd, (struct sockaddr *) &addr, sizeof(addr)) == -1) {
+    int err = errno;
     char buf[1024];
-    snprintf(buf, 1023, "%s open: %s", filename, strerror(errno));
+    snprintf(buf, sizeof(buf), "%s open: %s", filename, strerror(err));
+    (*env)->ReleaseStringUTFChars(env, arg, filename);
+    if (fd >= 0) {
+      close(fd);
+    }
     (*env)->ThrowNew(env, io_exception, buf);
     return NULL;
   }
+  (*env)->ReleaseStringUTFChars(env, arg, filename);
+
+  /* From here on, fd is ours to close until the FileDescriptor holds it. */
   jclass file_descriptor = (*env)->FindClass(env, "java/io/FileDescriptor");
   if (file_descriptor == NULL) {
+    close(fd);
     return NULL;
   }
   jmethodID file_descriptor_init = \
     (*env)->GetMethodID(env, file_descriptor, "<init>", "()V");
   if (file_descriptor_init == NULL) {
+    close(fd);
     return NULL;
   }
   jobject ret = (*env)->NewObject(env, file_descriptor, file_descriptor_init);
+  if (ret == NULL) {
+    close(fd);
+    return NULL;
+  }
 #ifdef __ANDROID__
   jfieldID field_fd = \
     (*env)->GetFieldID(env, file_descriptor, "descriptor", "I");
@@ -307,6 +336,7 @@ Java_io_anyone_jni_AnonService_prepareFileDescriptor
   jfieldID field_fd = (*env)->GetFieldID(env, file_descriptor, "fd", "I");
 #endif  /* defined(__ANDROID__) */
   if (field_fd == NULL) {
+    close(fd);
     return NULL;
   }
   (*env)->SetIntField(env, ret, field_fd, fd);
